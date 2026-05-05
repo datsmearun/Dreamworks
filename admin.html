@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DreamWork Admin Dashboard</title>
+    <style>
+        body { font-family: 'Helvetica Neue', Arial, sans-serif; background: #f4f4f4; padding: 20px; }
+        .admin-container { max-width: 800px; margin: auto; background: white; padding: 30px; border-radius: 8px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); display: none; }
+        h1, h2 { color: #333; }
+        .form-group { margin-bottom: 15px; }
+        input, textarea, button { width: 100%; padding: 10px; margin-top: 5px; box-sizing: border-box; }
+        button { background: #d67a62; color: white; border: none; cursor: pointer; font-size: 16px; font-weight: bold; border-radius: 4px; padding: 12px; }
+        button:hover { background: #bc654e; }
+        button:disabled { background: #ccc; cursor: not-allowed; }
+        
+        /* Masked Password Overlay Styles */
+        #loginOverlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #fff; z-index: 1000; display: flex; align-items: center; justify-content: center; text-align: center; }
+        .login-box { padding: 40px; background: #fcfbfa; border-radius: 12px; border: 1px solid #eee; width: 320px; box-shadow: 0 10px 25px rgba(0,0,0,0.05); }
+
+        .art-list { margin-top: 30px; display: grid; gap: 15px; }
+        .art-item { display: flex; align-items: center; justify-content: space-between; background: #fafafa; padding: 15px; border: 1px solid #ddd; border-radius: 4px; }
+        .art-item img { width: 80px; height: 80px; object-fit: cover; border-radius: 4px; margin-right: 15px; }
+        .art-info { flex-grow: 1; }
+        .art-actions { display: flex; gap: 10px; }
+        .art-actions button { width: auto; padding: 5px 15px; font-size: 14px; }
+        .btn-edit { background: #6c757d; }
+        .btn-delete { background: #dc3545; }
+        #statusMessage { color: #25D366; font-weight: bold; margin-bottom: 15px; display: none; }
+    </style>
+</head>
+<body>
+
+<div id="loginOverlay">
+    <div class="login-box">
+        <h2 style="font-family: serif; color: #d67a62;">Manisha's Dashboard</h2>
+        <p style="font-size: 14px; color: #666;">Please enter your admin password</p>
+        <input type="password" id="passInput" placeholder="••••••••">
+        <button id="loginBtn">Access Dashboard</button>
+        <p id="authError" style="color:red; display:none; font-size:13px; margin-top:10px;">Incorrect Password. Try again.</p>
+    </div>
+</div>
+
+<div class="admin-container" id="adminContent">
+    <h1>🎨 Manisha's Dreamwork Dashboard</h1>
+    <p>Upload or update artworks here. Changes reflect instantly on the public site.</p>
+    
+    <div id="statusMessage">Processing...</div>
+
+    <form id="uploadForm">
+        <input type="hidden" id="editId">
+        <input type="hidden" id="existingImageUrl">
+        
+        <div class="form-group">
+            <label>Artwork Name</label>
+            <input type="text" id="artName" required>
+        </div>
+        
+        <div class="form-group">
+            <label>Description / Medium</label>
+            <input type="text" id="artDesc" required>
+        </div>
+
+        <div class="form-group">
+            <label>Price (₹)</label>
+            <input type="number" id="artPrice" required>
+        </div>
+
+        <div class="form-group">
+            <label>Upload Image</label>
+            <input type="file" id="artImage" accept="image/*">
+            <small>Note: Leave empty if editing and you want to keep the current image.</small>
+        </div>
+
+        <button type="submit" id="submitBtn">Add Artwork</button>
+        <button type="button" id="cancelBtn" style="background:#aaa; margin-top:10px; display:none;" onclick="resetAdminForm()">Cancel Edit</button>
+    </form>
+
+    <h2>Live Inventory</h2>
+    <div class="art-list" id="inventoryList">
+        <p>Loading database...</p>
+    </div>
+</div>
+
+<script type="module">
+    import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm'
+    
+
+    // --- AUTHENTICATION CHECK ---
+    const loginBtn = document.getElementById('loginBtn');
+    const passInput = document.getElementById('passInput');
+    
+    loginBtn.addEventListener('click', () => {
+        if (passInput.value === "Manisha@2026") {
+            document.getElementById('loginOverlay').style.display = 'none';
+            document.getElementById('adminContent').style.display = 'block';
+            initSupabase();
+        } else {
+            document.getElementById('authError').style.display = 'block';
+        }
+    });
+
+    // Support for Enter key
+    passInput.addEventListener('keypress', (e) => {
+        if (e.key === 'Enter') loginBtn.click();
+    });
+
+    // --- MAIN SUPABASE LOGIC ---
+    function initSupabase() {
+        const supabaseUrl = 'https://ucttvqkhoqkbyencvtni.supabase.co';
+        const supabaseKey = 'sb_publishable_6wMf8PzbYmZkHc0d2JSr_g_oIXtPhTz'; 
+        const supabase = createClient(supabaseUrl, supabaseKey);
+
+        const uploadForm = document.getElementById('uploadForm');
+        const submitBtn = document.getElementById('submitBtn');
+        const cancelBtn = document.getElementById('cancelBtn');
+        const statusMessage = document.getElementById('statusMessage');
+        const inventoryList = document.getElementById('inventoryList');
+
+        async function loadInventory() {
+            inventoryList.innerHTML = 'Loading artworks...';
+            const { data: artworks, error } = await supabase
+                .from('artworks')
+                .select('*')
+                .order('created_at', { ascending: false });
+
+            if (error) {
+                inventoryList.innerHTML = '<p style="color:red;">Error loading database.</p>';
+                return;
+            }
+
+            inventoryList.innerHTML = '';
+            if(artworks.length === 0) {
+                inventoryList.innerHTML = '<p>No artworks uploaded yet.</p>';
+                return;
+            }
+
+            artworks.forEach((item) => {
+                const div = document.createElement('div');
+                div.className = 'art-item';
+                div.innerHTML = `
+                    <img src="${item.image}" alt="${item.name}">
+                    <div class="art-info">
+                        <h3>${item.name}</h3>
+                        <p>${item.description} | ₹${item.price}</p>
+                    </div>
+                    <div class="art-actions">
+                        <button class="btn-edit">Edit</button>
+                        <button class="btn-delete">Delete</button>
+                    </div>`;
+                inventoryList.appendChild(div);
+
+                div.querySelector('.btn-edit').onclick = () => populateEditForm(item);
+                div.querySelector('.btn-delete').onclick = () => deleteArtwork(item.id, item.image);
+            });
+        }
+
+        function populateEditForm(item) {
+            document.getElementById('editId').value = item.id;
+            document.getElementById('existingImageUrl').value = item.image;
+            document.getElementById('artName').value = item.name;
+            document.getElementById('artDesc').value = item.description;
+            document.getElementById('artPrice').value = item.price;
+            submitBtn.innerText = 'Update Artwork';
+            cancelBtn.style.display = 'block';
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        window.resetAdminForm = function() {
+            uploadForm.reset();
+            document.getElementById('editId').value = '';
+            document.getElementById('existingImageUrl').value = '';
+            submitBtn.innerText = 'Add Artwork';
+            cancelBtn.style.display = 'none';
+        }
+
+        uploadForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            submitBtn.disabled = true;
+            statusMessage.style.display = 'block';
+            statusMessage.innerText = 'Syncing with Cloud...';
+
+            const id = document.getElementById('editId').value;
+            const name = document.getElementById('artName').value;
+            const desc = document.getElementById('artDesc').value;
+            const price = document.getElementById('artPrice').value;
+            const imageFile = document.getElementById('artImage').files[0];
+            let imageUrl = document.getElementById('existingImageUrl').value;
+
+            try {
+                if (imageFile) {
+                    const fileName = `${Date.now()}.${imageFile.name.split('.').pop()}`;
+                    await supabase.storage.from('artworks').upload(fileName, imageFile);
+                    imageUrl = supabase.storage.from('artworks').getPublicUrl(fileName).data.publicUrl;
+                }
+                if (!imageUrl) throw new Error("Image required.");
+
+                const artData = { name, description: desc, price: Number(price), image: imageUrl };
+                if (id) {
+                    await supabase.from('artworks').update(artData).eq('id', id);
+                    statusMessage.innerText = 'Artwork updated successfully!';
+                } else {
+                    await supabase.from('artworks').insert([artData]);
+                    statusMessage.innerText = 'New artwork added!';
+                }
+                resetAdminForm();
+                loadInventory();
+            } catch (error) {
+                statusMessage.style.color = 'red';
+                statusMessage.innerText = 'Error: ' + error.message;
+            } finally {
+                submitBtn.disabled = false;
+                setTimeout(() => { statusMessage.style.display = 'none'; statusMessage.style.color = '#25D366'; }, 3000);
+            }
+        });
+
+        async function deleteArtwork(id, imageUrl) {
+            if(confirm("Permanently delete this artwork?")) {
+                await supabase.from('artworks').delete().eq('id', id);
+                await supabase.storage.from('artworks').remove([imageUrl.split('/').pop()]);
+                loadInventory();
+            }
+        }
+        loadInventory();
+    }
+</script>
+</body>
+</html>
